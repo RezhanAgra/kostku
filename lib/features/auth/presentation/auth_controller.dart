@@ -3,43 +3,24 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/auth_repository.dart';
 import '../domain/app_user.dart';
 
-enum AuthStatus { unknown, authenticated, unauthenticated }
-
-class AuthState {
-  const AuthState(this.status, [this.user]);
-  const AuthState.unknown() : this(AuthStatus.unknown);
-
-  final AuthStatus status;
-  final AppUser? user;
-}
-
-class AuthController extends Notifier<AuthState> {
-  late final AuthRepository _repo = ref.read(authRepositoryProvider);
+/// User yang sedang login (null = belum login).
+/// Sesi disimpan dan diperbarui otomatis oleh supabase_flutter.
+class AuthController extends Notifier<AppUser?> {
+  @override
+  AppUser? build() {
+    final repo = ref.watch(authRepositoryProvider);
+    final sub = repo.changes.listen(
+      (user) => state = user,
+      onError: (_) {}, // gagal refresh token saat offline; sesi tetap dipakai
+    );
+    ref.onDispose(sub.cancel);
+    return repo.currentUser;
+  }
 
   @override
-  AuthState build() {
-    Future.microtask(_restore);
-    return const AuthState.unknown();
-  }
-
-  Future<void> _restore() async {
-    final user = await _repo.restoreSession();
-    state = user == null
-        ? const AuthState(AuthStatus.unauthenticated)
-        : AuthState(AuthStatus.authenticated, user);
-  }
-
-  /// Melempar ApiException bila gagal; UI menangkapnya untuk menampilkan pesan.
-  Future<void> login(String email, String password) async {
-    final user = await _repo.login(email, password);
-    state = AuthState(AuthStatus.authenticated, user);
-  }
-
-  Future<void> logout() async {
-    await _repo.logout();
-    state = const AuthState(AuthStatus.unauthenticated);
-  }
+  bool updateShouldNotify(AppUser? previous, AppUser? next) =>
+      previous?.id != next?.id || previous?.name != next?.name;
 }
 
 final authControllerProvider =
-    NotifierProvider<AuthController, AuthState>(AuthController.new);
+    NotifierProvider<AuthController, AppUser?>(AuthController.new);

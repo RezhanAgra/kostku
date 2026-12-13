@@ -1,17 +1,13 @@
-/// Konfigurasi aplikasi. Override lewat --dart-define saat run/build:
-///   flutter run --dart-define=API_BASE_URL=https://api.kostku.id --dart-define=USE_MOCK=false
+/// Konfigurasi aplikasi, diisi saat run/build:
+///   flutter run --dart-define-from-file=env.json
 class AppConfig {
   AppConfig._();
 
-  static const String apiBaseUrl = String.fromEnvironment(
-    'API_BASE_URL',
-    // 10.0.2.2 = localhost host machine dari emulator Android.
-    defaultValue: 'http://10.0.2.2:3000/api',
-  );
+  static const String supabaseUrl = String.fromEnvironment('SUPABASE_URL');
 
-  /// true = repository memakai data palsu sehingga app jalan tanpa backend.
-  static const bool useMock = bool.fromEnvironment('USE_MOCK', defaultValue: true);
+  /// Kunci publik (anon/publishable). Jangan pernah memakai service_role di app.
+  static const String supabaseKey = String.fromEnvironment('SUPABASE_ANON_KEY');
 
-  static const Duration connectTimeout = Duration(seconds: 15);
-  static const Duration receiveTimeout = Duration(seconds: 20);
+  static bool get isConfigured =>
+      supabaseUrl.isNotEmpty && supabaseKey.isNotEmpty;
 }

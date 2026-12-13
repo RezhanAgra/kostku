@@ -1,72 +1,63 @@
-import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../../../core/config/app_config.dart';
+import '../../../core/data/providers.dart';
 import '../../../core/network/api_exception.dart';
-import '../../../core/network/dio_client.dart';
-import '../../../core/storage/token_storage.dart';
 import '../domain/app_user.dart';
 
 class AuthRepository {
-  AuthRepository(this._dio, this._tokens);
+  AuthRepository(this._client);
+  final SupabaseClient _client;
 
-  final Dio _dio;
-  final TokenStorage _tokens;
+  AppUser? _map(User? user) => user == null
+      ? null
+      : AppUser(
+          id: user.id,
+          name: user.userMetadata?['name'] as String? ?? '',
+          email: user.email ?? '',
+        );
 
-  Future<AppUser> login(String email, String password) async {
-    if (AppConfig.useMock) return _mockLogin(email, password);
-    try {
-      final res = await _dio.post(
-        '/auth/login',
-        data: {'email': email, 'password': password},
-      );
-      final data = res.data as Map<String, dynamic>;
-      await _tokens.save(
-        access: data['access_token'] as String,
-        refresh: data['refresh_token'] as String?,
-      );
-      return AppUser.fromJson(data['user'] as Map<String, dynamic>);
-    } on DioException catch (e) {
-      throw ApiException.fromDio(e);
-    }
-  }
+  AppUser? get currentUser => _map(_client.auth.currentUser);
 
-  /// Dipanggil saat app dibuka: kembalikan user jika token masih valid.
-  Future<AppUser?> restoreSession() async {
-    final token = await _tokens.readAccess();
-    if (token == null) return null;
-    if (AppConfig.useMock) {
-      return const AppUser(
-          id: 'u1', name: 'Pemilik Demo', email: 'owner@kostku.id',
-          role: UserRole.owner);
-    }
-    try {
-      final res = await _dio.get('/auth/me');
-      return AppUser.fromJson(res.data as Map<String, dynamic>);
-    } on DioException {
-      await _tokens.clear();
-      return null;
-    }
-  }
+  Stream<AppUser?> get changes =>
+      _client.auth.onAuthStateChange.map((s) => _map(s.session?.user));
 
-  Future<void> logout() => _tokens.clear();
+  Future<void> signIn(String email, String password) => guard(() =>
+      _client.auth.signInWithPassword(email: email, password: password));
 
-  // ---- Mock: gunakan email "owner@...", "staff@...", atau "tenant@..." ----
-  Future<AppUser> _mockLogin(String email, String password) async {
-    await Future<void>.delayed(const Duration(milliseconds: 600));
-    if (password.length < 6) {
-      throw ApiException('Email atau password salah.', statusCode: 401);
-    }
-    final role = email.startsWith('staff')
-        ? UserRole.staff
-        : email.startsWith('tenant')
-            ? UserRole.tenant
-            : UserRole.owner;
-    await _tokens.save(access: 'mock-token');
-    return AppUser(id: 'u1', name: 'Pengguna Demo', email: email, role: role);
-  }
+  /// true = akun perlu dikonfirmasi lewat email sebelum bisa masuk.
+  Future<bool> signUp(String name, String email, String password) =>
+      guard(() async {
+        final res = await _client.auth
+            .signUp(email: email, password: password, data: {'name': name});
+        return res.session == null;
+      });
+
+  Future<void> sendResetCode(String email) =>
+      guard(() => _client.auth.resetPasswordForEmail(email));
+
+  Future<void> resetPassword(String email, String code, String password) =>
+      guard(() async {
+        await _client.auth
+            .verifyOTP(email: email, token: code, type: OtpType.recovery);
+        await _client.auth.updateUser(UserAttributes(password: password));
+      });
+
+  Future<void> updateName(String name) => guard(() async {
+        await _client.auth.updateUser(UserAttributes(data: {'name': name}));
+        await _client
+            .from('profiles')
+            .update({'name': name}).eq('id', _client.auth.currentUser!.id);
+      });
+
+  Future<void> signOut() => guard(() => _client.auth.signOut());
+
+  Future<void> deleteAccount() => guard(() async {
+        await _client.rpc('delete_my_account');
+        await _client.auth.signOut(scope: SignOutScope.local);
+      });
 }
 
 final authRepositoryProvider = Provider<AuthRepository>(
-  (ref) => AuthRepository(ref.watch(dioProvider), ref.watch(tokenStorageProvider)),
+  (ref) => AuthRepository(ref.watch(supabaseProvider)),
 );

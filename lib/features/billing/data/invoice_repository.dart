@@ -1,66 +1,60 @@
-import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../../../core/config/app_config.dart';
+import '../../../core/data/providers.dart';
 import '../../../core/network/api_exception.dart';
-import '../../../core/network/dio_client.dart';
+import '../../../core/utils/formatters.dart';
 import '../domain/invoice.dart';
 
 class InvoiceRepository {
-  InvoiceRepository(this._dio, {this.useMock = AppConfig.useMock});
+  InvoiceRepository(this._client);
+  final SupabaseClient _client;
 
-  final Dio _dio;
-  final bool useMock;
+  static const _columns =
+      '*, payments(*), contracts(tenants(full_name), rooms(name))';
 
-  Future<List<Invoice>> fetchInvoices() async {
-    if (useMock) return _mockInvoices();
-    try {
-      final res = await _dio.get('/invoices');
-      final body = res.data;
-      final list = (body is Map ? body['data'] : body) as List;
-      return list
-          .map((e) => Invoice.fromJson(e as Map<String, dynamic>))
-          .toList();
-    } on DioException catch (e) {
-      throw ApiException.fromDio(e);
-    }
-  }
+  Future<List<Invoice>> fetchAll() => guard(() async {
+        final rows = await _client
+            .from('invoices')
+            .select(_columns)
+            .order('due_date', ascending: false)
+            .order('invoice_number', ascending: false);
+        return rows.map(Invoice.fromJson).toList();
+      });
 
-  Future<List<Invoice>> _mockInvoices() async {
-    await Future<void>.delayed(const Duration(milliseconds: 500));
-    return [
-      Invoice(
-        id: 'i1',
-        number: 'INV-202612-0001',
-        dueDate: DateTime(2026, 12, 5),
-        totalAmount: 900000,
-        paidAmount: 900000,
-        status: 'paid',
-      ),
-      Invoice(
-        id: 'i2',
-        number: 'INV-202612-0002',
-        dueDate: DateTime(2026, 12, 20),
-        totalAmount: 1050000,
-        status: 'unpaid',
-      ),
-      Invoice(
-        id: 'i3',
-        number: 'INV-202611-0007',
-        dueDate: DateTime(2026, 11, 5),
-        totalAmount: 900000,
-        status: 'overdue',
-      ),
-    ];
-  }
+  /// Mengembalikan jumlah tagihan baru. Aman dipanggil berulang.
+  Future<int> generate(DateTime month) => guard(() async {
+        final count = await _client.rpc('generate_invoices',
+            params: {'p_month': Fmt.sqlDate(month)});
+        return count as int;
+      });
+
+  Future<void> pay(String invoiceId,
+          {required num amount,
+          required String method,
+          required DateTime paidAt}) =>
+      guard(() => _client.from('payments').insert({
+            'invoice_id': invoiceId,
+            'amount': amount,
+            'method': method,
+            'paid_at': Fmt.sqlDate(paidAt),
+          }));
+
+  Future<void> deletePayment(String id) =>
+      guard(() => _client.from('payments').delete().eq('id', id));
+
+  Future<void> voidInvoice(String id) => guard(() => _client
+      .from('invoices')
+      .update({'status': 'void'})
+      .eq('id', id)
+      .eq('paid_amount', 0));
 }
 
 final invoiceRepositoryProvider = Provider<InvoiceRepository>(
-  (ref) => InvoiceRepository(ref.watch(dioProvider)),
+  (ref) => InvoiceRepository(ref.watch(supabaseProvider)),
 );
 
-final invoicesProvider = FutureProvider.autoDispose<List<Invoice>>(
-  (ref) => ref.watch(invoiceRepositoryProvider).fetchInvoices(),
-  // Tanpa retry otomatis, supaya error dan tombol "Coba lagi" langsung tampil.
-  retry: (_, _) => null,
-);
+final invoicesProvider = FutureProvider.autoDispose<List<Invoice>>((ref) {
+  ref.watch(dataVersionProvider);
+  return ref.watch(invoiceRepositoryProvider).fetchAll();
+});
