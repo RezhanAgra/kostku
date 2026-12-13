@@ -1,4 +1,3 @@
-import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -9,12 +8,11 @@ import 'package:kostku/features/billing/presentation/invoice_list_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Gagal pada panggilan pertama, berhasil pada panggilan berikutnya.
-class _FlakyRepository extends InvoiceRepository {
-  _FlakyRepository() : super(Dio());
+class _FlakyRepository implements InvoiceRepository {
   int calls = 0;
 
   @override
-  Future<List<Invoice>> fetchInvoices() async {
+  Future<List<Invoice>> fetchAll() async {
     if (++calls == 1) throw ApiException('Gagal memuat tagihan');
     return [
       Invoice(
@@ -26,6 +24,9 @@ class _FlakyRepository extends InvoiceRepository {
       ),
     ];
   }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 void main() {
@@ -33,6 +34,7 @@ void main() {
 
   testWidgets('menampilkan error lalu data setelah Coba lagi', (tester) async {
     await tester.pumpWidget(ProviderScope(
+      retry: (_, _) => null,
       overrides: [
         invoiceRepositoryProvider.overrideWithValue(_FlakyRepository()),
       ],

@@ -1,51 +1,83 @@
-// Test login memakai mode demo (USE_MOCK=true, default).
+// Test login dengan repository palsu (tanpa jaringan).
+
+import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:kostku/app.dart';
+import 'package:kostku/core/network/api_exception.dart';
+import 'package:kostku/features/auth/data/auth_repository.dart';
+import 'package:kostku/features/auth/domain/app_user.dart';
+import 'package:kostku/features/contracts/data/contract_repository.dart';
+import 'package:kostku/features/home/data/dashboard_repository.dart';
+import 'package:kostku/features/home/domain/dashboard_summary.dart';
 import 'package:material_ui/material_ui.dart';
+
+class _FakeAuth implements AuthRepository {
+  final _changes = StreamController<AppUser?>.broadcast();
+
+  @override
+  AppUser? currentUser;
+
+  @override
+  Stream<AppUser?> get changes => _changes.stream;
+
+  @override
+  Future<void> signIn(String email, String password) async {
+    if (password != 'rahasia123') {
+      throw ApiException('Email atau password salah.');
+    }
+    _changes.add(AppUser(id: 'u1', name: 'Budi', email: email));
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   setUpAll(() => initializeDateFormatting('id_ID'));
-  // Storage kosong di setiap test, jadi app selalu mulai dari halaman login.
-  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
   Future<void> login(WidgetTester tester, String email, String password) async {
-    await tester.pumpWidget(const ProviderScope(child: KostKuApp()));
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        authRepositoryProvider.overrideWithValue(_FakeAuth()),
+        dashboardProvider.overrideWith((ref) => const DashboardSummary(
+              totalRooms: 4,
+              occupiedRooms: 3,
+              emptyRooms: 1,
+              incomeMonth: 2700000,
+              overdueAmount: 0,
+            )),
+        contractsProvider.overrideWith((ref) => []),
+      ],
+      child: const KostKuApp(),
+    ));
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextFormField, 'Email'), email);
-    await tester.enterText(
-        find.widgetWithText(TextFormField, 'Password'), password);
+    await tester.enterText(find.byKey(const Key('email')), email);
+    await tester.enterText(find.byKey(const Key('password')), password);
     await tester.tap(find.widgetWithText(FilledButton, 'Masuk'));
-    // Lewati jeda 600 ms di mock login.
-    await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
   }
 
-  testWidgets('login owner masuk ke Beranda dengan menu Properti',
-      (tester) async {
-    await login(tester, 'owner@kostku.id', 'rahasia1');
+  testWidgets('login berhasil masuk ke Beranda', (tester) async {
+    await login(tester, 'budi@contoh.id', 'rahasia123');
 
-    expect(find.text('Okupansi'), findsOneWidget);
-    expect(find.widgetWithText(NavigationDestination, 'Properti'),
-        findsOneWidget);
+    expect(find.text('Halo, Budi'), findsOneWidget);
+    expect(find.text('75%'), findsOneWidget);
   });
 
-  testWidgets('login tenant tidak menampilkan menu Properti', (tester) async {
-    await login(tester, 'tenant@kostku.id', 'rahasia1');
+  testWidgets('password salah menampilkan pesan', (tester) async {
+    await login(tester, 'budi@contoh.id', 'salahsekali');
 
-    expect(find.text('Okupansi'), findsOneWidget);
-    expect(
-        find.widgetWithText(NavigationDestination, 'Properti'), findsNothing);
+    expect(find.text('Email atau password salah.'), findsOneWidget);
+    expect(find.text('Halo, Budi'), findsNothing);
   });
 
-  testWidgets('input tidak valid tetap di halaman login', (tester) async {
+  testWidgets('input tidak valid tidak dikirim', (tester) async {
     await login(tester, 'bukan-email', '123');
 
     expect(find.text('Masukkan email yang valid'), findsOneWidget);
-    expect(find.text('Minimal 6 karakter'), findsOneWidget);
-    expect(find.text('Okupansi'), findsNothing);
+    expect(find.text('Minimal 8 karakter'), findsOneWidget);
   });
 }

@@ -5,3 +5,10 @@ build/
 .idea/
 *.iml
 .env
+
+# konfigurasi lokal dan kunci signing
+env.json
+env.local.json
+android/key.properties
+*.jks
+*.keystore
