@@ -1,0 +1,128 @@
+erDiagram
+    USERS ||--o{ PROPERTIES : "memiliki (owner)"
+    USERS ||--o{ PROPERTY_STAFF : "ditugaskan"
+    PROPERTIES ||--o{ PROPERTY_STAFF : "punya staff"
+    PROPERTIES ||--o{ ROOMS : "berisi"
+    ROOMS ||--o{ ROOM_FACILITIES : "punya"
+    FACILITIES ||--o{ ROOM_FACILITIES : "dipakai"
+    USERS ||--o{ TENANTS : "mengelola (owner)"
+    USERS |o--o| TENANTS : "akun login"
+    ROOMS ||--o{ CONTRACTS : "disewa lewat"
+    TENANTS ||--o{ CONTRACTS : "menandatangani"
+    CONTRACTS ||--o{ INVOICES : "ditagih"
+    INVOICES ||--o{ INVOICE_ITEMS : "rincian"
+    INVOICES ||--o{ PAYMENTS : "dibayar"
+    PROPERTIES ||--o{ EXPENSES : "mengeluarkan"
+    PROPERTIES ||--o{ COMPLAINTS : "menerima"
+    TENANTS ||--o{ COMPLAINTS : "mengajukan"
+    ROOMS |o--o{ COMPLAINTS : "terkait"
+    USERS ||--o{ NOTIFICATIONS : "menerima"
+
+    USERS {
+        uuid id PK
+        string name
+        string email UK
+        string phone
+        string password_hash
+        enum role "owner|staff|tenant"
+        string fcm_token
+        bool is_active
+    }
+    PROPERTIES {
+        uuid id PK
+        uuid owner_id FK
+        string name
+        enum type "kost|kontrakan"
+        text address
+        smallint due_day
+    }
+    PROPERTY_STAFF {
+        uuid property_id PK
+        uuid user_id PK
+    }
+    ROOMS {
+        uuid id PK
+        uuid property_id FK
+        string name
+        smallint floor
+        decimal price_monthly
+        decimal deposit_amount
+        enum status "available|occupied|maintenance"
+    }
+    FACILITIES {
+        int id PK
+        string name UK
+    }
+    ROOM_FACILITIES {
+        uuid room_id PK
+        int facility_id PK
+    }
+    TENANTS {
+        uuid id PK
+        uuid owner_id FK
+        uuid user_id FK "opsional"
+        string full_name
+        string phone
+        string id_number
+        string id_photo_url
+    }
+    CONTRACTS {
+        uuid id PK
+        uuid room_id FK
+        uuid tenant_id FK
+        date start_date
+        date end_date
+        decimal rent_price
+        decimal deposit_amount
+        enum status "active|ended|terminated"
+    }
+    INVOICES {
+        uuid id PK
+        uuid contract_id FK
+        string invoice_number UK
+        date period_start
+        date due_date
+        decimal total_amount
+        decimal paid_amount
+        enum status "unpaid|partial|paid|overdue|void"
+    }
+    INVOICE_ITEMS {
+        uuid id PK
+        uuid invoice_id FK
+        enum type "rent|electricity|water|penalty|other"
+        decimal quantity
+        decimal unit_price
+        decimal amount "generated"
+    }
+    PAYMENTS {
+        uuid id PK
+        uuid invoice_id FK
+        decimal amount
+        enum method "cash|transfer|ewallet"
+        enum status "pending|verified|rejected"
+        string proof_url
+        uuid verified_by FK
+    }
+    EXPENSES {
+        uuid id PK
+        uuid property_id FK
+        string category
+        decimal amount
+        date spent_at
+    }
+    COMPLAINTS {
+        uuid id PK
+        uuid property_id FK
+        uuid room_id FK
+        uuid tenant_id FK
+        string title
+        enum status "open|in_progress|resolved|closed"
+        enum priority "low|medium|high"
+    }
+    NOTIFICATIONS {
+        uuid id PK
+        uuid user_id FK
+        string type
+        jsonb data
+        bool is_read
+    }
