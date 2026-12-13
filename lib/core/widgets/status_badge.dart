@@ -36,6 +36,10 @@ class StatusBadge extends StatelessWidget {
     }
   }
 
+  factory StatusBadge.contract(String status) => status == 'active'
+      ? const StatusBadge(label: 'Aktif', color: AppColors.success)
+      : const StatusBadge(label: 'Selesai', color: AppColors.neutral);
+
   @override
   Widget build(BuildContext context) {
     return Container(
